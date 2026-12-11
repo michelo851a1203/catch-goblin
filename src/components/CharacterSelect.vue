@@ -15,6 +15,8 @@ import { sfx } from '../game/audio'
 import { loadStats } from '../stats'
 import { keyLabel, loadKeybinds } from '../keybinds'
 import KeybindSettings from './KeybindSettings.vue'
+import SupportersSheet from './SupportersSheet.vue'
+import { showSupport } from '../supporters'
 import { locale, setLocale, t } from '../i18n'
 import { touchMode } from '../input/touch'
 import { fullscreenSupported } from '../input/fullscreen'
@@ -39,6 +41,7 @@ const cardEls = ref<Record<string, HTMLElement | null>>({})
 const stats = loadStats()
 const binds = ref(loadKeybinds())
 const showSettings = ref(false)
+const showSupporters = ref(false)
 const moveKeys = computed(() => {
   const m = binds.value.move
   return [m.up, m.left, m.down, m.right].map(keyLabel).join(' ')
@@ -430,7 +433,12 @@ function confirm() {
       <span>{{ t('elfWins', { n: stats.elfWins }) }}</span>
       <span>・</span>
       <span>{{ t('goblinWins', { n: stats.goblinWins }) }}</span>
+      <template v-if="showSupport">
+        <span>・</span>
+        <button class="thanks" @click="(sfx.unlock(), sfx.flip(), (showSupporters = true))">{{ t('supportersOpen') }}</button>
+      </template>
     </footer>
+    <SupportersSheet v-if="showSupporters" @close="showSupporters = false" />
   </div>
 </template>
 
@@ -977,6 +985,17 @@ button:disabled {
   footer.stats {
     display: none;
   }
+}
+.thanks {
+  font: inherit;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #e6c878;
+  cursor: pointer;
+}
+.thanks:hover {
+  text-decoration: underline;
 }
 .lobby-bar {
   align-items: center;

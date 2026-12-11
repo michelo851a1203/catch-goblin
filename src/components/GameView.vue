@@ -5,6 +5,7 @@ import { Game, createHudState } from '../game/Game'
 import type { ElfKind, MapId, Role } from '../game/config'
 import type { NetLink } from '../net/room'
 import { recordResult } from '../stats'
+import { openSupport, showSupport } from '../supporters'
 import { keyLabel, loadKeybinds } from '../keybinds'
 import { t } from '../i18n'
 import { touchMode } from '../input/touch'
@@ -221,6 +222,10 @@ function toggleSpeed() {
           <button class="ghost" @click="leave('menu')">{{ net ? t('mpLeave') : t('hudMenu') }}</button>
           <button class="go" @click="leave('restart')">{{ net ? t('hudBackRoom') : t('hudAgain') }}</button>
         </div>
+        <p v-if="showSupport" class="support">
+          {{ t('supportCta') }}
+          <button class="support-btn" @click="openSupport">♥ {{ t('supportButton') }}</button>
+        </p>
       </div>
     </div>
   </div>
@@ -689,6 +694,22 @@ function toggleSpeed() {
   padding: 9px 22px;
   cursor: pointer;
   border: 1px solid #e6c878;
+}
+.support {
+  margin: 16px 0 0;
+  font-size: 13px;
+  color: #a99f86 !important;
+}
+.support-btn {
+  font-family: inherit;
+  font-size: 13px;
+  margin-left: 6px;
+  padding: 2px 4px;
+  background: none;
+  border: none;
+  color: #f0a8a8;
+  text-decoration: underline;
+  cursor: pointer;
 }
 .ghost {
   background: transparent;
