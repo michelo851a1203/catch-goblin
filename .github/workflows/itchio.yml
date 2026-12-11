@@ -109,3 +109,32 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy dist --project-name=elf-and-goblins --branch=itchio
+
+  # itch.io：用官方 butler 上傳 itchio-build（與上面 Artifacts 裡的 itchio-build 是同一份檔案）
+  # 需要：Secret BUTLER_API_KEY（itch.io → Settings → API keys）
+  #       Variable ITCH_GAME，例如 michelo851a1203/run-goblins（遊戲頁要先在 itch.io 網站上建立，butler 無法建立）
+  # 第一次上傳後，要到遊戲編輯頁把該檔案勾選「This file will be played in the browser」，之後 push 會沿用
+  deploy-itch:
+    if: github.ref == 'refs/heads/itchio' && vars.ITCH_GAME != ''
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      BUTLER_VERSION: 15.32.0
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: itchio-build
+          path: itchio-build
+
+      - name: Install butler
+        run: |
+          curl -fsSL -o butler.zip "https://broth.itch.zone/butler/linux-amd64/${BUTLER_VERSION}/archive/default"
+          unzip -q butler.zip -d butler
+          chmod +x butler/butler
+          ./butler/butler -V
+
+      - name: Push to itch.io
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+          ITCH_GAME: ${{ vars.ITCH_GAME }}
+        run: ./butler/butler push itchio-build "${ITCH_GAME}:html5" --userversion "${GITHUB_SHA::7}"
