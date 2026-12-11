@@ -1,5 +1,5 @@
 import { CONFIG } from './game/config'
-import { platformLocale, store } from './crazygames'
+import { store } from './crazygames'
 import { ref } from 'vue'
 
 // 介面文字（繁中 / 英文）；{name} 形式的佔位符由 t() 代入
@@ -686,9 +686,8 @@ function initial(): Locale {
   } catch {
     /* 無痕模式等情況忽略 */
   }
-  // 依 CrazyGames 回報的語言，取不到時看瀏覽器；中文顯示中文，其餘預設英文
-  const lang = platformLocale() ?? (typeof navigator !== 'undefined' ? navigator.language : '')
-  return lang?.toLowerCase().startsWith('zh') ? 'zh' : 'en'
+  // 一律預設英文（itch.io 以英文玩家為主）；中文玩家可在角色選擇畫面切換，選擇會記住
+  return 'en'
 }
 
 export const locale = ref<Locale>(initial())
