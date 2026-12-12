@@ -76,6 +76,7 @@ vi.setConfig({ testTimeout: 60000 })
 beforeEach(() => new Promise<void>((r) => setImmediate(r)))
 
 const { makeGame, runMultiplayer, runSolo, seeded } = await import('./sim/harness')
+const { CONFIG: GAME_CONFIG } = await import('../src/game/config')
 const { sfxLog } = await import('./sim/sfxLog')
 type RunResult = ReturnType<typeof runSolo>
 
@@ -642,6 +643,14 @@ describe('頭上的進度條', async () => {
 })
 
 describe('房主驗證加入者回報的位置（防瞬移）', () => {
+  // 固定亂數：歌布林的出生點（瞬移方向上有沒有障礙物）每次相同，碰撞推擠的距離才不會因機器而異
+  const origRandom = Math.random
+  beforeEach(() => {
+    Math.random = seeded(7)
+  })
+  afterEach(() => {
+    Math.random = origRandom
+  })
   const run = (game: ReturnType<typeof makeGame>, sec: number) => {
     for (let i = 0; i < Math.round(sec * 30); i++) (game as unknown as { tick(dt: number, r: boolean): void }).tick(1 / 30, false)
   }
@@ -653,6 +662,16 @@ describe('房主驗證加入者回報的位置（防瞬移）', () => {
     const game = makeGame('elf', 'harp', link as never)
     run(game, 4)
     const g = game.goblins[0]
+    // 測試都往 +x 移動：先把房主這邊的歌布林放到 +x 方向 70 公尺內沒有障礙物、也不會碰到地圖邊界的空地，
+    // 結果才不受出生點旁邊的碰撞推擠影響（之前依出生點偶發失敗）
+    const world = (game as unknown as { world: { colliders: { x: number; z: number; r: number }[] } }).world
+    const clear = (x: number, z: number) =>
+      Math.hypot(x + 70, z) < GAME_CONFIG.worldRadius - 2 && Math.hypot(x, z) < GAME_CONFIG.worldRadius - 2 &&
+      world.colliders.every((c) => Math.abs(c.z - z) > c.r + g.radius + 0.5 || c.x < x - c.r - 1 || c.x > x + 70 + c.r + 1)
+    let spot: { x: number; z: number } | null = null
+    for (let z = -60; z <= 60 && !spot; z += 2) for (let x = -80; x <= 0 && !spot; x += 2) if (clear(x, z)) spot = { x, z }
+    if (!spot) throw new Error('找不到空地')
+    g.pos.set(spot.x, 0, spot.z)
     const apply = (x: number, z: number, vx = 0, vz = 0) =>
       (game as unknown as { applyInput(a: unknown, m: object): void }).applyInput(g, { p: [x, z, 0, vx, vz], c: g.corr })
     return { game, g, apply }
@@ -672,7 +691,7 @@ describe('房主驗證加入者回報的位置（防瞬移）', () => {
     apply(g.pos.x, g.pos.z)
     const from = g.pos.clone()
     apply(from.x + 50, from.z)
-    expect(g.pos.distanceTo(from)).toBeLessThanOrEqual(12.5) // 額度 12 公尺 + 碰撞推擠
+    expect(g.pos.distanceTo(from)).toBeLessThanOrEqual(12.05) // 額度 12 公尺（空地上沒有碰撞推擠）
     // 額度用完後立刻再瞬移：幾乎不能動
     const mid = g.pos.clone()
     apply(mid.x + 50, mid.z)
@@ -689,8 +708,8 @@ describe('房主驗證加入者回報的位置（防瞬移）', () => {
       run(game, 0.2)
       apply(g.pos.x + 50, g.pos.z)
     }
-    // 2 秒 × 哥布林衝刺速度 6 × 1.85 × 1.25 ≈ 27.8 公尺（另加碰撞推擠）
-    expect(g.pos.distanceTo(from)).toBeLessThan(31)
+    // 2 秒 × 哥布林衝刺速度 6 × 1.85 × 1.25 ≈ 27.8 公尺
+    expect(g.pos.distanceTo(from)).toBeLessThan(28.5)
     game.dispose()
   })
 

@@ -71,12 +71,16 @@ vi.setConfig({ testTimeout: 3_600_000 })
 import * as THREE from 'three'
 import type { NetLink } from '../src/net/room'
 import type { Slot } from '../src/net/assign'
-const { makeGame } = await import('./sim/harness')
+const { makeGame, seeded } = await import('./sim/harness')
 const { setSearch } = await import('./sim/env')
 
 type Msg = { at: number; from: string; to: string; m: string }
+// 固定亂數（AI 哥布林的走位）：結果不因機器、測試順序而異
 function run3(hostSlot: Slot, aSlot: Slot, bSlot: Slot, walker: 'A' | 'B' | 'H', warpIdx: number, delay: number, burst = 1, arc = false, speed = 11) {
   setSearch('?fast=60')
+  const origRandom = Math.random
+  Math.random = seeded(3)
+  try {
   const ids = { H: 'host', A: 'pa', B: 'pb' }
   const slots: Record<string, Slot> = { host: hostSlot, pa: aSlot, pb: bSlot }
   const queue: Msg[] = []
@@ -137,6 +141,9 @@ function run3(hostSlot: Slot, aSlot: Slot, bSlot: Slot, walker: 'A' | 'B' | 'H',
   }
   for (const g of Object.values(games)) g.dispose()
   return { arrivedAt, warpedAt, after: warpedAt < 0 ? Infinity : warpedAt - arrivedAt }
+  } finally {
+    Math.random = origRandom
+  }
 }
 
 describe('連線時的傳送門（蘑菇秘境，三人）', () => {
