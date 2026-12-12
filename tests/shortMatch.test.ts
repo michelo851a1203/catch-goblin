@@ -10,11 +10,11 @@ async function configOn(hostname: string) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('平台對局設定', () => {
-  it('CrazyGames：4 分鐘、7 隻哥布林、地圖縮小、最後 70 秒最終狩獵、紫晶精靈加強', async () => {
+  it('CrazyGames：4 分鐘、7 隻哥布林、地圖縮小、最後 120 秒最終狩獵、紫晶精靈加強', async () => {
     const c = await configOn('run-goblins.game-files.crazygames.com')
     expect(c.matchDuration).toBe(240)
     expect(c.goblinCount).toBe(7)
-    expect(c.finalHunt).toBe(70)
+    expect(c.finalHunt).toBe(120)
     expect(c.mapScale).toBe(0.7)
     expect(c.worldRadius).toBe(80)
     expect(c.elf.aiSpeed).toBe(6.5)

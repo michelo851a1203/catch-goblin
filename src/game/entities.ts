@@ -228,6 +228,8 @@ export class Elf extends Actor {
     patrolWait: 0,
     plannedChannel: 0,
     dest: null as THREE.Vector3 | null,
+    // 上一次開刺客之眼的時間（難度的 eyeGap 用）
+    eyeAt: -999,
   }
   fx: { bar: ReturnType<typeof barSprites>; stunned: THREE.Sprite }
   // 遊俠精靈的技能狀態（陷阱、箭矢、後躍）；其他精靈為 null

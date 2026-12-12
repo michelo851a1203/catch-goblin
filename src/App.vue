@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import CharacterSelect from './components/CharacterSelect.vue'
 import GameView from './components/GameView.vue'
 import RoomSheet from './components/RoomSheet.vue'
@@ -125,6 +125,15 @@ watch(
   },
 )
 
+// 加入者：房主斷線、等待房主回來時的倒數（見 Room.waitForHost）
+const now = ref(Date.now())
+const nowTimer = window.setInterval(() => (now.value = Date.now()), 500)
+onUnmounted(() => clearInterval(nowTimer))
+const hostWaitLeft = computed(() => {
+  const until = room.value?.state.hostWait
+  return until ? Math.max(0, Math.ceil((until - now.value) / 1000)) : 0
+})
+
 function leaveLobby() {
   go(screens.closeSheet(screen.value))
   room.value?.leave()
@@ -173,6 +182,10 @@ function leaveRoom() {
       @room="attach"
     />
   </template>
+  <div v-if="hostWaitLeft" class="host-wait" role="status">
+    <span class="spin"></span>{{ t('mpHostWait', { s: hostWaitLeft }) }}
+    <button @click="leaveRoom">{{ t('mpLeave') }}</button>
+  </div>
   <div class="rotate">
     <img :src="icon('ui-rotate')" alt="" />
     <span>{{ t('rotate') }}</span>
@@ -203,6 +216,49 @@ function leaveRoom() {
 </template>
 
 <style scoped>
+/* 房主斷線、等待房主回來（加入者） */
+.host-wait {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 24px);
+  padding: 10px 12px 10px 16px;
+  border-radius: 999px;
+  border: 1px solid #e6c878;
+  background: rgba(20, 30, 24, 0.92);
+  color: #fff3d6;
+  font-size: 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.host-wait button {
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid #e6c878;
+  background: transparent;
+  color: #e6c878;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.host-wait .spin {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(230, 200, 120, 0.3);
+  border-top-color: #e6c878;
+  animation: host-spin 0.9s linear infinite;
+}
+@keyframes host-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 /* 手機直拿時提示轉成橫向（遊戲本身也會暫停，見 Game.resize） */
 .rotate {
   display: none;

@@ -166,6 +166,54 @@ describe('Room 狀態流程', () => {
     expect(guest.state.phase).toBe('closed')
   })
 
+  it('遊戲中房主斷線（手機鎖螢幕）→ 加入者等待並自動重連，回到原本的角色', async () => {
+    const { host, guest } = await hostAndGuest()
+    const hs = vi.fn(), gs = vi.fn(), closed = vi.fn()
+    host.onStart = hs
+    guest.onStart = gs
+    guest.onClose = closed
+    guest.setPick('elf', 'harp')
+    await flush()
+    await startAndVote([host, guest])
+    const link = hs.mock.calls[0][0] as { onRejoin(fn: (peer: string, prev: unknown) => unknown): void }
+    link.onRejoin((_peer, prev) => prev)
+    // 房主那端的連線全部中斷（沒有送 bye）
+    for (const c of peers.get(host.state.me)!.conns) c.close()
+    await flush()
+    expect(closed).not.toHaveBeenCalled()
+    expect(guest.state.phase).toBe('playing')
+    expect(guest.state.hostWait).toBeGreaterThan(Date.now())
+    // 1 秒後第一次重連：房主把原本的角色還給加入者，並重送開局訊息
+    await wait(1100)
+    await flush()
+    expect(guest.state.hostWait).toBe(0)
+    expect(gs).toHaveBeenCalledTimes(2)
+    expect(gs.mock.calls[1][0]).toMatchObject({ me: 'elf' })
+    expect(host.state.players.map((p) => p.n)).toEqual([1, 2])
+    expect(closed).not.toHaveBeenCalled()
+  })
+
+  it('房主斷線後一直沒回來 → 60 秒後才關閉（hostLeft）', async () => {
+    const { host, guest } = await hostAndGuest()
+    const closed = vi.fn()
+    guest.onClose = closed
+    vi.useFakeTimers()
+    try {
+      // 房主的瀏覽器被系統暫停：連線中斷、也沒有送 bye
+      peers.get(host.state.me)!.destroy()
+      await vi.advanceTimersByTimeAsync(100)
+      expect(closed).not.toHaveBeenCalled()
+      expect(guest.state.hostWait).toBeGreaterThan(0)
+      await vi.advanceTimersByTimeAsync(58000)
+      expect(closed).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(closed).toHaveBeenCalledWith('hostLeft')
+      expect(guest.state.phase).toBe('closed')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('自己離開：onClose(null) 只通知一次，之後開局 / 回大廳 / 選角都不再有作用', async () => {
     const { host } = await hostAndGuest()
     const closed = vi.fn(), started = vi.fn()

@@ -20,6 +20,7 @@ function dist2d(a: THREE.Vector3, b: THREE.Vector3) {
 export function updateGoblinAI(game: Game, g: Goblin, dt: number) {
   const ai = g.ai
   const elf = game.elf
+  const D = game.diff.goblin
   g.wish.set(0, 0, 0)
   ai.fear -= dt
   ai.relocateT -= dt
@@ -32,15 +33,15 @@ export function updateGoblinAI(game: Game, g: Goblin, dt: number) {
   const near = game.sameRegion(g, elf)
   const sees = elf.stealthed
     ? d < CONFIG.violin.stealth.revealRadius && near
-    : sameCave || (d < 6 && near) || (d < 24 && game.world.lineOfSight(g.pos, elf.pos))
+    : sameCave || (d < 6 && near) || (d < D.sight && game.world.lineOfSight(g.pos, elf.pos))
   if (sees) {
-    ai.fear = 5
+    ai.fear = D.fearTime
     ai.lastElf = elf.pos.clone()
   }
 
   // 被打包時：考慮使用大招
   if (g.held) {
-    if (ai.ultDelay < 0) ai.ultDelay = !g.ultUsed && Math.random() < 0.5 ? 0.5 + Math.random() * 1.3 : ULT_NEVER
+    if (ai.ultDelay < 0) ai.ultDelay = !g.ultUsed && Math.random() < D.ultChance ? 0.5 + Math.random() * 1.3 : ULT_NEVER
     ai.ultDelay -= dt
     if (ai.ultDelay <= 0) game.goblinUlt(g)
     return
@@ -52,7 +53,7 @@ export function updateGoblinAI(game: Game, g: Goblin, dt: number) {
   if (packing && packing.g !== g) {
     if (ai.rescueId !== game.packId) {
       ai.rescueId = game.packId
-      ai.rescuing = d < 30 && Math.random() < 0.6
+      ai.rescuing = d < D.rescueRange && Math.random() < D.rescueChance
       if (elf.ranger) g.cutWait = CONFIG.ranger.aiCutDelay[0] + Math.random() * (CONFIG.ranger.aiCutDelay[1] - CONFIG.ranger.aiCutDelay[0])
     }
     if (ai.rescuing && elf.ranger) {
@@ -75,7 +76,7 @@ export function updateGoblinAI(game: Game, g: Goblin, dt: number) {
   } else ai.rescuing = false
 
   if (ai.fear > 0 && ai.lastElf) {
-    flee(game, g, ai.lastElf, d)
+    flee(game, g, ai.lastElf, d, D.fleeDash)
     if (elf.ranger) avoidTraps(game, g)
     return
   }
@@ -147,7 +148,7 @@ function avoidTraps(game: Game, g: Goblin) {
   }
 }
 
-function flee(game: Game, g: Goblin, elfPos: THREE.Vector3, d: number) {
+function flee(game: Game, g: Goblin, elfPos: THREE.Vector3, d: number, dashAt: number) {
   const world = game.world
   const elf = game.elf
   let target: THREE.Vector3
@@ -169,7 +170,7 @@ function flee(game: Game, g: Goblin, elfPos: THREE.Vector3, d: number) {
     if (dir.dot(tmp) < 0.2) dir.addScaledVector(tmp, k).normalize()
   }
   g.wish.copy(dir)
-  if (d < 8 && g.dashCd <= 0) game.goblinDash(g)
+  if (d < dashAt && g.dashCd <= 0) game.goblinDash(g)
 }
 
 function farthestCave(game: Game, g: Goblin, elfPos: THREE.Vector3) {
@@ -247,7 +248,7 @@ export function updateElfAI(game: Game, dt: number) {
     } else if (d < E.stun.range - 0.4 && elf.cd.stun <= 0 && t.grace <= 0 && !t.held) {
       game.elfStun()
     } else if (
-      elf.cd.gaze <= 0 && d > 3.5 && d < E.aiGazeRange && visibleFor > E.aiReaction && t.rooted <= 0 && t.stun <= 0 && t.grace <= 0 &&
+      elf.cd.gaze <= 0 && d > 3.5 && d < E.aiGazeRange && visibleFor > E.aiReaction * game.diff.elf.reaction && t.rooted <= 0 && t.stun <= 0 && t.grace <= 0 &&
       game.world.lineOfSight(elf.pos, t.pos)
     ) {
       game.elfGaze(tmp.subVectors(t.pos, elf.pos).setY(0).normalize())
@@ -290,7 +291,7 @@ function senseGoblins(game: Game) {
     const d = Math.hypot(dx, dz)
     const facing = (dx * fwdX + dz * fwdZ) / (d || 1)
     // 刺客之眼開圖中、最終狩獵：全部看得到；遊俠：被標記 / 受困 / 剛踩到陷阱的哥布林（玩家的小地圖上也看得到），視野也比較遠
-    const sight = elf.ranger ? CONFIG.ranger.aiSight : E.aiSight
+    const sight = (elf.ranger ? CONFIG.ranger.aiSight : E.aiSight) * game.diff.elf.sight
     const tracked = !!elf.ranger && (g.mark > 0 || g.snare > 0 || g.reveal > 0)
     const visible = elf.eye > 0 || game.finalHunt || tracked || (d < 4 && game.sameRegion(g, elf)) || (d < sight && (facing > 0.35 || d < 9) && game.world.lineOfSight(elf.pos, g.pos))
     const rec = ai.seen.get(g)
@@ -357,7 +358,7 @@ function updateVioletAI(game: Game, dt: number) {
         return
       }
     } else if (
-      elf.cd.charge <= 0 && t.grace <= 0 && d < V.charge.distance - 1 && (visibleFor > E.aiReaction * 0.6 || elf.stealthed || d < 3) &&
+      elf.cd.charge <= 0 && t.grace <= 0 && d < V.charge.distance - 1 && (visibleFor > E.aiReaction * 0.6 * game.diff.elf.reaction || elf.stealthed || d < 3) &&
       game.world.lineOfSight(elf.pos, t.pos)
     ) {
       // 預判：衝鋒前搖 0.3 秒，瞄準哥布林屆時的位置（恐懼中的哥布林走得很慢）；瞬移後的鎖定衝鋒會自動追蹤，不靠這個預判
@@ -390,7 +391,8 @@ function updateVioletAI(game: Game, dt: number) {
     game.violinStealth()
     return
   }
-  if (elf.cd.eye <= 0 && now > V.aiEyeAfter && !elf.stealthed && elf.cd.charge <= 2) {
+  if (elf.cd.eye <= 0 && now > V.aiEyeAfter + game.diff.elf.eyeDelay && now - ai.eyeAt >= game.diff.elf.eyeGap && !elf.stealthed && elf.cd.charge <= 2) {
+    ai.eyeAt = now
     game.violinEye()
     return
   }
@@ -474,12 +476,12 @@ function updateRangerAI(game: Game, dt: number) {
     const visibleFor = rec ? now - rec.since : 0
     faceTo(elf, t.pos)
     const sight = game.world.lineOfSight(elf.pos, t.pos)
-    if (r.cd.arrow <= 0 && t.grace <= 0 && d < R.arrow.range - 2 && d > 1.5 && visibleFor > E.aiReaction * 0.6 && sight) {
+    if (r.cd.arrow <= 0 && t.grace <= 0 && d < R.arrow.range - 2 && d > 1.5 && visibleFor > E.aiReaction * 0.6 * game.diff.elf.reaction && sight) {
       // 預判：吹奏 draw 秒 + 飛行時間後哥布林的位置（射出時還會再對準一次），加上一點手抖
       const lead = R.arrow.draw + d / R.arrow.speed
       tmp.copy(t.pos).addScaledVector(t.vel, lead).sub(elf.pos).setY(0)
       if (tmp.lengthSq() > 0.01) {
-        const err = (Math.random() - 0.5) * 2 * R.aiAimError
+        const err = (Math.random() - 0.5) * 2 * R.aiAimError * game.diff.elf.aim
         tmp.normalize().applyAxisAngle(UP, err)
         game.rangerArrow(tmp, Math.abs(err) < R.aiAimError * R.aiAimLock ? t : null)
         return
@@ -546,6 +548,7 @@ function patrol(game: Game, dt: number, listen: boolean) {
   const elf = game.elf
   const ai = elf.ai
   const now = game.elapsed
+  const D = game.diff.elf
   if (ai.patrolWait > 0) {
     ai.patrolWait -= dt
     elf.yaw += dt * 1.5
@@ -563,17 +566,17 @@ function patrol(game: Game, dt: number, listen: boolean) {
         heard = g
       }
     }
-    if (heard && Math.random() < R.aiHearChance) ai.dest = heard.pos.clone()
+    if (heard && Math.random() < R.aiHearChance * D.hear) ai.dest = heard.pos.clone()
   } else if (listen) {
     const outside = game.goblins.find((g) => !g.captured && g.zone < 0 && dist2d(g.pos, elf.pos) < 40)
-    if (outside && Math.random() < 0.005) ai.dest = outside.pos.clone()
+    if (outside && Math.random() < 0.005 * D.hear) ai.dest = outside.pos.clone()
   }
   if (!ai.dest) {
     const weights = game.world.caves.map((c) => {
       if (c.id === ai.patrolCave) return 0.05
       let w = 1
       for (const g of game.goblins) if (!g.captured && g.zone === c.id) w += 0.4
-      if (now < 90 && game.playerGoblin && game.playerGoblin.zone === c.id) w *= 0.25
+      if (now < D.playerCaveTime && game.playerGoblin && game.playerGoblin.zone === c.id) w *= D.playerCaveWeight
       return w
     })
     const sum = weights.reduce((a, b) => a + b, 0)
@@ -593,7 +596,7 @@ function patrol(game: Game, dt: number, listen: boolean) {
   }
   if (dist2d(ai.dest, elf.pos) < 2.5) {
     ai.dest = null
-    ai.patrolWait = 1.2
+    ai.patrolWait = D.patrolWait
     return
   }
   elf.wish.copy(game.navigate(elf, ai.dest))

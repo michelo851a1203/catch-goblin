@@ -17,8 +17,11 @@ import { sfx } from '../game/audio'
 import { t, type TKey } from '../i18n'
 import { icon } from '../icons'
 import IconText from './IconText.vue'
+import { touchMode } from '../input/touch'
+import { DIFFICULTIES, inTutorial, saveDifficulty, savedDifficulty, settingDifficulty, type Difficulty } from '../game/difficulty'
 
-const props = defineProps<{ modelValue: Keybinds }>()
+// difficulty：在選角畫面開啟時一併顯示單機的電腦難度（對局中的暫停選單只有按鍵設定）
+const props = defineProps<{ modelValue: Keybinds; difficulty?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [k: Keybinds]; close: [] }>()
 
 const groups: { group: Group; title: TKey }[] = [
@@ -26,6 +29,20 @@ const groups: { group: Group; title: TKey }[] = [
   { group: 'elf', title: 'kbGroupElf' },
   { group: 'goblin', title: 'kbGroupGoblin' },
 ]
+
+const diffLabel: Record<Difficulty, TKey> = { easy: 'diffEasy', normal: 'diffNormal', hard: 'diffHard' }
+const diffDesc: Record<Difficulty, TKey> = { easy: 'diffEasyDesc', normal: 'diffNormalDesc', hard: 'diffHardDesc' }
+const diff = ref<Difficulty>(settingDifficulty())
+// 還沒選過難度的新手：第一局（新手教學）自動用簡單
+const tutorialEasy = ref(!savedDifficulty() && inTutorial())
+function pickDiff(d: Difficulty) {
+  sfx.flip()
+  diff.value = d
+  saveDifficulty(d)
+  tutorialEasy.value = false
+}
+// 觸控裝置沒有鍵盤：只顯示難度
+const showKeys = computed(() => !touchMode.value)
 
 // 正在等待輸入的欄位
 const listening = ref<{ group: Group; action: string } | null>(null)
@@ -111,12 +128,34 @@ onBeforeUnmount(() => {
   <div class="overlay" @click.self="emit('close')">
     <div class="panel" role="dialog" :aria-label="t('settings')">
       <header>
-        <h2><IconText :text="t('kbTitle')" /></h2>
+        <h2><IconText :text="t(difficulty ? 'settingsTitle' : 'kbTitle')" /></h2>
         <button class="x" :aria-label="t('kbClose')" @click="emit('close')"><img class="xi" :src="icon('ui-close')" alt="" /></button>
       </header>
-      <p class="tip">{{ t('kbTip') }}</p>
 
-      <section v-for="g in groups" :key="g.group">
+      <section v-if="difficulty" class="diff">
+        <h3><IconText :text="t('diffTitle')" /></h3>
+        <div class="diff-row" role="radiogroup" :aria-label="t('diffTitle')">
+          <button
+            v-for="d in DIFFICULTIES"
+            :key="d"
+            role="radio"
+            :aria-checked="diff === d"
+            class="diff-btn"
+            :class="{ on: diff === d }"
+            :data-diff="d"
+            @click="pickDiff(d)"
+          >
+            {{ t(diffLabel[d]) }}
+          </button>
+        </div>
+        <p class="tip">{{ t(diffDesc[diff]) }}</p>
+        <p v-if="tutorialEasy" class="note">{{ t('diffTutorial') }}</p>
+        <p class="note">{{ t('diffNote') }}</p>
+      </section>
+
+      <p v-if="showKeys" class="tip">{{ t('kbTip') }}</p>
+
+      <section v-for="g in showKeys ? groups : []" :key="g.group">
         <h3><IconText :text="t(g.title)" /></h3>
         <div v-for="r in rows(g.group)" :key="r.action" class="row">
           <span class="name">{{ r.label }}</span>
@@ -138,12 +177,12 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <p class="note">{{ t('kbNote') }}</p>
+      <p v-if="showKeys" class="note">{{ t('kbNote') }}</p>
 
       <div class="msg" :class="notice?.kind">{{ notice?.text }}</div>
 
       <footer>
-        <button class="ghost" :disabled="allDefault" @click="resetAll">{{ t('kbResetAll') }}</button>
+        <button v-if="showKeys" class="ghost" :disabled="allDefault" @click="resetAll">{{ t('kbResetAll') }}</button>
         <button class="go" @click="emit('close')">{{ t('kbDone') }}</button>
       </footer>
     </div>
@@ -285,6 +324,25 @@ footer button {
 .ghost:disabled {
   opacity: 0.4;
   cursor: default;
+}
+.diff-row {
+  display: flex;
+  gap: 8px;
+}
+.diff-btn {
+  flex: 1;
+  padding: 8px 0;
+  border-radius: 999px;
+  border: 1px solid rgba(230, 200, 120, 0.6);
+  background: transparent;
+  color: #e6c878;
+  font-size: 14px;
+  font-weight: 700;
+}
+.diff-btn.on {
+  background: linear-gradient(#f4d983, #c9973a);
+  color: #2a1d08;
+  border-color: #e6c878;
 }
 .go {
   background: linear-gradient(#f4d983, #c9973a);

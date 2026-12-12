@@ -1,6 +1,7 @@
 // 無頭對局模擬：以固定亂數種子跑完整場對局，逐步記錄所有遊戲狀態 / 事件 / 音效 / 網路訊息，
 // 用來確認重構前後的遊戲行為完全一致（golden master）。
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import type { Difficulty } from '../../src/game/difficulty'
 import { createHash } from 'node:crypto'
 import { setSearch } from './env'
 import { Game, createHudState } from '../../src/game/Game'
@@ -145,11 +146,11 @@ function simulate(sides: Side[], opts: { steps: number; dt: number; seed: number
   return { hash: rec.digest(), lines: rec.lines, steps, winner: r ? r.winner : null, violations, stats }
 }
 
-export function makeGame(role: Role, kind: ElfKind, net: NetLink | null = null, map: MapId = 'meadow') {
+export function makeGame(role: Role, kind: ElfKind, net: NetLink | null = null, map: MapId = 'meadow', difficulty: Difficulty = 'normal') {
   const hud = createHudState(role, kind)
   const container = (globalThis as any).document.createElement('div')
   const minimap = (globalThis as any).document.createElement('canvas')
-  return new Game(container, minimap, role, hud, () => {}, net, kind, map)
+  return new Game(container, minimap, role, hud, () => {}, net, kind, map, difficulty)
 }
 
 function withRandom<T>(seed: number, fn: () => T): T {
@@ -188,12 +189,14 @@ export interface SoloOpts {
   keep?: boolean
   invariants?: Invariant[]
   map?: MapId
+  // 單機電腦難度（預設中等）
+  difficulty?: Difficulty
 }
 
 export function runSolo(o: SoloOpts): RunResult {
   return withRandom(o.seed, () => {
     setSearch(`?fast=${o.duration ?? 150}`)
-    const game = makeGame(o.role, o.kind, null, o.map)
+    const game = makeGame(o.role, o.kind, null, o.map, o.difficulty)
     let script: Side['script']
     if (o.mode === 'ai' && o.role === 'elf') game.elf.isPlayer = false
     if (o.mode === 'ai' && o.role === 'goblin') game.playerGoblin!.isPlayer = false

@@ -13,6 +13,7 @@ import { GAP_HALF, World, type Warp } from './world'
 import { groundAt, setGround } from './ground'
 import { makeSprite, noOutline, releaseToonGpu } from './toon'
 import { updateElfAI, updateGoblinAI } from './ai'
+import { aiDiff, type Difficulty } from './difficulty'
 import { sfx } from './audio'
 import { FxSystem, releasePowGpu } from './fx/Effects'
 import { CELL, releaseAtlasGpu } from './fx/atlas'
@@ -223,6 +224,11 @@ export class Game {
   duration: number
   packId = 0
   speed = 1
+  // 這一局電腦 AI 的難度參數（多人一律中等，見 difficulty.ts）
+  diff: ReturnType<typeof aiDiff>
+  // 最終狩獵的秒數（0＝沒有最終狩獵）
+  huntTime: number
+  difficulty: Difficulty
 
   private container: HTMLElement
   private minimap: HTMLCanvasElement
@@ -296,7 +302,12 @@ export class Game {
     net: NetLink | null = null,
     elfKind: ElfKind = 'harp',
     map: MapId = 'meadow',
+    difficulty: Difficulty = 'normal',
   ) {
+    this.difficulty = net ? 'normal' : difficulty
+    this.diff = aiDiff(role, this.difficulty, !!net)
+    // 單機當哥布林：AI 精靈的最終狩獵長度依難度（見 difficulty.ts 的 huntSense）；玩家精靈與多人照 CONFIG.finalHunt
+    this.huntTime = CONFIG.finalHunt > 0 && role === 'goblin' && !net ? Math.min(CONFIG.finalHunt, this.diff.elf.huntSense) : CONFIG.finalHunt
     this.container = container
     this.minimap = minimap
     this.role = role
@@ -510,9 +521,9 @@ export class Game {
     else crazygames.gameplayStop()
   }
 
-  // 最終狩獵（短局版）：倒數最後 CONFIG.finalHunt 秒，精靈感知到所有哥布林
+  // 最終狩獵（短局版）：倒數最後 huntTime 秒，精靈感知到所有哥布林
   get finalHunt() {
-    return CONFIG.finalHunt > 0 && this.hud.phase === 'play' && this.duration - this.elapsed <= CONFIG.finalHunt
+    return this.huntTime > 0 && this.hud.phase === 'play' && this.duration - this.elapsed <= this.huntTime
   }
 
   setSpeed(s: number) {
@@ -2441,10 +2452,10 @@ export class Game {
         if (left < mark && !this.warned.has(mark) && this.duration > mark) {
           this.warned.add(mark)
           // 最終狩獵開始的那一刻改成最終狩獵的提示
-          if (mark !== CONFIG.finalHunt) this.toast(t('tMinutesLeft', { n: mark / 60 }), 'warn')
+          if (mark !== this.huntTime) this.toast(t('tMinutesLeft', { n: mark / 60 }), 'warn')
         }
       }
-      if (CONFIG.finalHunt > 0 && left <= CONFIG.finalHunt && !this.warned.has(-1)) {
+      if (this.huntTime > 0 && left <= this.huntTime && !this.warned.has(-1)) {
         this.warned.add(-1)
         this.toast(this.role === 'elf' ? t('tFinalHuntElf') : t('tFinalHuntGoblin'), 'warn')
       }
@@ -2584,7 +2595,7 @@ export class Game {
         }
       } else if (elf.netDriven) {
         /* 由網路驅動 */
-      } else if (this.elapsed > 6) updateElfAI(this, dt)
+      } else if (this.elapsed > this.diff.elf.startDelay) updateElfAI(this, dt)
       else elf.wish.set(0, 0, 0)
 
       for (const g of this.goblins) {
@@ -2596,7 +2607,7 @@ export class Game {
 
     // 移動
     const elfSpeed =
-      (elf.isPlayer || elf.netDriven ? CONFIG.elf.speed : elf.kind === 'violin' ? CONFIG.violin.aiSpeed : elf.kind === 'ranger' ? CONFIG.ranger.aiSpeed : CONFIG.elf.aiSpeed) *
+      (elf.isPlayer || elf.netDriven ? CONFIG.elf.speed : (elf.kind === 'violin' ? CONFIG.violin.aiSpeed : elf.kind === 'ranger' ? CONFIG.ranger.aiSpeed : CONFIG.elf.aiSpeed) * this.diff.elf.speed) *
       (elf.ranger && elf.ranger.haste > 0 ? CONFIG.ranger.chain.haste : 1)
     if (elf.charge && (auth || elf.isPlayer)) {
       // 衝鋒的位移在 updateCharge 處理

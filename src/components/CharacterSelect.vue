@@ -315,7 +315,7 @@ function confirm() {
       <button class="mp-x" :aria-label="t('mpLeave')" :title="t('mpLeave')" @click="(sfx.unlock(), sfx.flip(), emit('leave'))"><img class="xi" :src="icon('ui-close')" alt="" /></button>
     </div>
     <button v-else class="mp" @click="(sfx.unlock(), sfx.flip(), emit('multiplayer'))"><IconText :text="t('mpOpen')" /></button>
-    <button v-if="!touchMode" class="gear" :aria-label="t('settings')" :title="t('settings')" @click="(sfx.unlock(), sfx.flip(), (showSettings = true))">
+    <button class="gear" :class="{ touch: touchMode }" :aria-label="t('settingsMenu')" :title="t('settingsMenu')" @click="(sfx.unlock(), sfx.flip(), (showSettings = true))">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path
           fill="currentColor"
@@ -324,7 +324,7 @@ function confirm() {
         />
       </svg>
     </button>
-    <KeybindSettings v-if="showSettings" v-model="binds" @close="showSettings = false" />
+    <KeybindSettings v-if="showSettings" v-model="binds" difficulty @close="showSettings = false" />
     <header>
       <p class="eyebrow">{{ t('eyebrow') }}</p>
       <!-- 標題以 logo 呈現；h1 保留、alt 為 logo 上的完整文字，螢幕閱讀器與 SEO 仍讀得到標題 -->
@@ -539,6 +539,17 @@ function confirm() {
   width: 34px;
   height: 34px;
   display: block;
+}
+/* 觸控模式：右上角是語言與全螢幕鈕，設定鈕縮小放在它們下方 */
+.gear.touch {
+  top: calc(66px + env(safe-area-inset-top));
+  right: calc(16px + env(safe-area-inset-right));
+  width: 44px;
+  height: 44px;
+}
+.gear.touch svg {
+  width: 26px;
+  height: 26px;
 }
 .gear:hover {
   transform: rotate(60deg);

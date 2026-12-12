@@ -5,6 +5,8 @@ import { Game, createHudState } from '../game/Game'
 import type { ElfKind, MapId, Role } from '../game/config'
 import type { NetLink } from '../net/room'
 import { recordResult } from '../stats'
+import { soloDifficulty } from '../game/difficulty'
+import { keepScreenAwake } from '../input/wakeLock'
 import { openSupport, showSupport } from '../supporters'
 import { keyLabel, loadKeybinds } from '../keybinds'
 import { t } from '../i18n'
@@ -32,13 +34,18 @@ let game: Game | null = null
 const loading = ref(true)
 const logo = computed(() => (locale.value === 'zh' ? logoZh : logoEn))
 
+// 連線對局：螢幕保持亮著（房主熄螢幕會讓全房斷線）
+let releaseWake = () => {}
 onMounted(() => {
-  const g = (game = new Game(host.value!, minimap.value!, props.role, hud, (winner) => recordResult(props.role, winner), props.net ?? null, kind, props.net?.map ?? props.map ?? 'meadow'))
+  if (props.net) releaseWake = keepScreenAwake()
+  const g = (game = new Game(host.value!, minimap.value!, props.role, hud, (winner) => recordResult(props.role, winner), props.net ?? null, kind, props.net?.map ?? props.map ?? 'meadow', props.net ? 'normal' : soloDifficulty()))
   game.start()
   void game.ready.then(() => {
     if (game !== g) return
     loading.value = false
     // 當哥布林時告訴玩家這一局的精靈是哪一位
+    // 手機 / 平板房主：提醒不要鎖螢幕或切 App
+    if (props.net?.host && touchMode.value) g.toast(t('tHostKeepOpen'), 'warn')
     if (props.role === 'goblin') g.toast(t('tOpponent', { name: kind === 'violin' ? t('violinName') : kind === 'ranger' ? t('rangerName') : t('elfName') }), 'info')
   })
   // 遊戲中播自己陣營的音樂；再玩一局時 GameView 重新掛載，從結算的勝利音樂換回來
@@ -49,7 +56,10 @@ watch(
   () => hud.result?.winner,
   (winner) => winner && music.play(winner === 'elf' ? 'elfWin' : 'goblinWin'),
 )
-onBeforeUnmount(() => game?.dispose())
+onBeforeUnmount(() => {
+  releaseWake()
+  game?.dispose()
+})
 
 const clock = computed(() => {
   const t = Math.ceil(hud.timeLeft)

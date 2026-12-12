@@ -33,6 +33,9 @@ const TIMEOUT = 15000
 // ICE 斷線後等待恢復的時間，超過就視為對方離線
 const ICE_GRACE = 8000
 const RECONNECT_DELAY = 3000
+// 加入者：房主斷線後等待房主回來的時間（手機房主鎖螢幕、切 App 時連線會被系統暫停），期間每 HOST_RETRY 毫秒重連一次
+const HOST_GRACE = 60000
+const HOST_RETRY = 3000
 // ───── 房主端的防濫用限制 ─────
 // 連上後這段時間內沒有被接受為玩家（沒送 hello、或 hello 不合格）就斷開，避免陌生連線一直掛著偷看廣播
 const HELLO_TIMEOUT = TIMEOUT
@@ -161,6 +164,8 @@ type LobbyMsg =
   | { t: 'vote'; slots: [string, Slot][]; kind: ElfKind; votes: Record<string, MapId>; ms: number }
   | { t: 'mapVote'; map: MapId }
   | { t: 'start'; slots: [string, Slot][]; kind?: ElfKind; map?: MapId }
+  // 房主主動離開（不是斷線）：加入者不用等房主回來
+  | { t: 'bye' }
 
 interface Conn {
   reliable?: DataConnection
@@ -195,6 +200,8 @@ export class Room {
     me: '',
     players: [] as LobbyPlayer[],
     vote: null as MapVote | null,
+    // 加入者：房主斷線、等待房主回來的截止時間（Date.now()）；0＝沒有在等
+    hostWait: 0,
   })
   // 開局（房主按下開始、或收到房主的開局訊息）
   onStart: ((link: NetLink) => void) | null = null
@@ -206,7 +213,16 @@ export class Room {
   private conns = new Map<string, Conn>()
   // 連線階段的 PeerJS 錯誤交給正在等待的 Promise
   private pendingFail: ((why: RoomFail) => void) | null = null
-  private unload = () => this.peer.destroy()
+  // 關閉分頁 / 離開頁面時主動斷線（房主先告訴大家不用等）。persisted＝頁面進入 bfcache、之後可能回來，不斷線
+  private unload = (e: PageTransitionEvent) => {
+    if (e.persisted) return
+    if (this.state.host) this.broadcast({ t: 'bye' })
+    this.peer.destroy()
+  }
+  private hostWaitTimer = 0
+  // 房主送出 bye 後稍等再斷線，讓訊息送得出去
+  private byeSent = false
+  private hostRetryTimer = 0
   private hostId = ''
   private gameListeners = new Set<(from: string, msg: { t: string }) => void>()
   private leaveListeners = new Set<(peer: string) => void>()
@@ -579,9 +595,14 @@ export class Room {
         const token = String((m as { token?: unknown }).token ?? '').slice(0, 20)
         if (this.banned.has(from) || (token && this.banned.has(token))) return this.reject(from, 'kicked')
         if (s.phase === 'playing') return this.rejoin(from, token, cleanName((m as { name?: unknown }).name))
-        // 投票選地形中：角色已經分配好，新玩家等下一局
-        if (s.phase === 'voting') return this.reject(from, 'started')
         const known = this.isPlayer(from)
+        // 投票選地形中：角色已經分配好，新玩家等下一局；原本就在房間裡的玩家（重新連線）收到目前的大廳與投票狀態
+        if (s.phase === 'voting') {
+          if (!known) return this.reject(from, 'started')
+          this.sendTo(from, { t: 'lobby', players: s.players })
+          this.broadcastVote()
+          return
+        }
         if (!known && s.players.length >= MAX_PLAYERS) return this.reject(from, 'full')
         // 同一個識別碼已經在房間內（例如同一個瀏覽器開兩個分頁）時不記錄，避免互相頂替
         if (token && ![...this.tokens.values()].includes(token)) this.tokens.set(from, token)
@@ -602,11 +623,14 @@ export class Room {
       if (m.t === 'lobby') {
         s.players = (m as { players: LobbyPlayer[] }).players
         if (s.phase === 'connecting') s.phase = 'lobby'
+        // 房主回來了（遊戲中房主接著會送 start，重新進入這一局）
+        this.stopHostWait()
         this.welcomed?.()
         this.welcomed = null
         return
       }
       if (m.t === 'reject') return this.close((m as { why: RoomError }).why)
+      if (m.t === 'bye') return this.close('hostLeft')
       if (m.t === 'vote') {
         // 還在結算畫面的玩家也直接進入投票
         const v = m as { slots?: unknown; kind?: unknown; votes?: unknown; ms?: unknown }
@@ -654,8 +678,14 @@ export class Room {
     // 重新整理頁面時，房主可能還沒偵測到舊連線斷開：同一個識別碼連回來就先把舊連線當作離線
     const stale = token ? [...this.tokens].find(([id, tk]) => tk === token && id !== from)?.[0] : undefined
     if (stale) this.onDisconnected(stale)
-    const d = token ? this.dropped.get(token) : undefined
     const link = this.link
+    // 房主還沒發現斷線、對方就用新的通道連回來了（例如房主手機剛解鎖）：仍是同一位玩家，重送開局訊息讓對方回到這一局
+    if (link && token && this.isPlayer(from) && this.tokens.get(from) === token) {
+      this.sendTo(from, { t: 'lobby', players: s.players })
+      this.sendTo(from, { t: 'start', slots: [[s.me, link.me], ...link.peers], kind: link.elfKind, map: link.map })
+      return
+    }
+    const d = token ? this.dropped.get(token) : undefined
     if (!d || !link || this.isPlayer(from)) return this.reject(from, 'started')
     const player = { id: from, n: d.n, pick: d.pick, name: name || d.name }
     const slot = this.rejoinHandler?.(from, d.slot, player.name, player.n) ?? null
@@ -680,7 +710,11 @@ export class Room {
     if (this.closed) return
     const s = this.state
     if (!s.host) {
-      if (peer === this.hostId) this.close('hostLeft')
+      // 房主斷線：已經進入房間的話先等房主回來（手機房主鎖螢幕、切 App），逾時才關閉
+      if (peer === this.hostId) {
+        if (s.phase === 'connecting') this.close('hostLeft')
+        else this.waitForHost()
+      }
       return
     }
     const i = s.players.findIndex((p) => p.id === peer)
@@ -745,19 +779,62 @@ export class Room {
     this.onStart?.(link)
   }
 
+  // 加入者：等待房主回來，期間定時重新連線（跟信令伺服器斷線時，由 peer 的 disconnected 處理重連）
+  private waitForHost() {
+    const s = this.state
+    if (s.hostWait) return
+    s.hostWait = Date.now() + HOST_GRACE
+    this.hostWaitTimer = window.setTimeout(() => this.close('hostLeft'), HOST_GRACE)
+    const retry = () => {
+      if (this.closed || !s.hostWait) return
+      if (!this.peer.disconnected && !this.peer.destroyed) this.connectHost()
+      this.hostRetryTimer = window.setTimeout(retry, HOST_RETRY)
+    }
+    this.hostRetryTimer = window.setTimeout(retry, 1000)
+  }
+
+  private stopHostWait() {
+    this.state.hostWait = 0
+    clearTimeout(this.hostWaitTimer)
+    clearTimeout(this.hostRetryTimer)
+  }
+
+  // 加入者：重新開兩條通道連房主；上一次還沒連上的嘗試直接丟掉（不觸發離線處理）
+  private connectHost() {
+    const old = this.conns.get(this.hostId)
+    if (old?.connected) return
+    if (old) {
+      this.conns.delete(this.hostId)
+      clearTimeout(old.iceTimer)
+      old.reliable?.close()
+      old.unreliable?.close()
+    }
+    this.attachConn(this.peer.connect(this.hostId, { label: 'reliable', reliable: true, serialization: 'raw' }))
+    this.attachConn(this.peer.connect(this.hostId, { label: 'unreliable', reliable: false, serialization: 'raw' }))
+  }
+
   private dispose() {
     this.state.phase = 'closed'
+    this.stopHostWait()
     clearTimeout(this.voteTimer)
     for (const e of this.conns.values()) {
       clearTimeout(e.iceTimer)
       clearTimeout(e.helloTimer)
     }
     window.removeEventListener('pagehide', this.unload)
-    this.peer.destroy()
+    if (this.byeSent) {
+      const peer = this.peer
+      setTimeout(() => peer.destroy(), 300)
+    } else this.peer.destroy()
   }
 
   private close(why: RoomError | null) {
     if (this.closed) return
+    // 房主主動離開：告訴大家不用等房主回來
+    if (why === null && this.state.host) {
+      this.broadcast({ t: 'bye' })
+      this.byeSent = true
+    }
     this.gameListeners.clear()
     this.leaveListeners.clear()
     this.rejoinHandler = null
