@@ -87,8 +87,11 @@ interface Snapshot {
   // 遊俠精靈的陷阱：[編號, x, z, 還要幾秒生效, 剩餘秒數]（其他精靈沒有這個欄位）
   tr?: number[][]
 }
-// 加入者回報位置的位移額度上限（公尺）
-const IN_BUDGET_CAP = 4
+// 加入者回報位置的位移額度上限（公尺）：約 1 秒的衝刺距離，吸收網路抖動造成的封包堆積（長期仍限制在 1.25 倍速）。
+// 2026-12-12 從 4 提高：封包每 0.6 秒才成批到達時，房主這邊的位置一直被截短，蘑菇秘境崖壁旁的傳送門要站好幾秒才會傳送
+const IN_BUDGET_CAP = 12
+// 回報位置持續被截短（房主與加入者的位置對不上）超過這麼久，就把加入者拉回房主這邊的位置（corr++），避免卡在崖壁另一側永遠追不上
+const IN_DESYNC_SNAP = 1.5
 const PHASES: HudState['phase'][] = ['countdown', 'play', 'over']
 // 瀏覽器收得到的媒體鍵（系統層級的靜音 / 音量鍵由 macOS 直接處理，網頁攔不到）
 const MEDIA_KEYS = new Set(['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaTrackNext', 'MediaTrackPrevious', 'AudioVolumeMute'])
@@ -271,7 +274,7 @@ export class Game {
   // 暫停原因（廣告、分頁隱藏）；任一存在就停止更新與繪製
   private pauses = new Set<string>()
   // 房主：每位加入者的位移額度（見 applyInput）
-  private inBudget = new Map<Actor, { budget: number; at: number }>()
+  private inBudget = new Map<Actor, { budget: number; at: number; lagSince: number }>()
   private listeners: [EventTarget, string, EventListener][] = []
   // 多人連線（單機時為 null）；me＝本機操控的角色
   net: NetLink | null
@@ -1972,7 +1975,7 @@ export class Game {
     const max = this.maxSpeedOf(a)
     const b = this.inBudget.get(a)
     if (!b) {
-      this.inBudget.set(a, { budget: IN_BUDGET_CAP, at: this.elapsed })
+      this.inBudget.set(a, { budget: IN_BUDGET_CAP, at: this.elapsed, lagSince: -1 })
       a.pos.set(p[0], 0, p[1])
     } else {
       b.budget = Math.min(IN_BUDGET_CAP, b.budget + (this.elapsed - b.at) * max * 1.25)
@@ -1988,6 +1991,16 @@ export class Game {
       }
     }
     this.world.resolve(a.pos, a.radius)
+    // 位置對不上（被截短、或被崖壁擋住）持續太久：以房主為準，讓加入者的畫面拉回這裡
+    if (b) {
+      const gap = Math.hypot(p[0] - a.pos.x, p[1] - a.pos.z)
+      if (gap < 1) b.lagSince = -1
+      else if (b.lagSince < 0) b.lagSince = this.elapsed
+      else if (this.elapsed - b.lagSince > IN_DESYNC_SNAP) {
+        b.lagSince = -1
+        a.corr++
+      }
+    }
     a.yaw = p[2]
     // 速度只用來預測與內插；限制在合法的最高速度內（精靈以衝鋒計），避免灌入極大值讓其他玩家畫面上的角色亂飛
     const vmax = (a === this.elf ? Math.max(this.maxSpeedOf(a), CONFIG.violin.charge.speed) : this.maxSpeedOf(a)) * 1.3

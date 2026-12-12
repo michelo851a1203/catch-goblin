@@ -672,11 +672,44 @@ describe('房主驗證加入者回報的位置（防瞬移）', () => {
     apply(g.pos.x, g.pos.z)
     const from = g.pos.clone()
     apply(from.x + 50, from.z)
-    expect(g.pos.distanceTo(from)).toBeLessThanOrEqual(4.5) // 額度 4 公尺 + 碰撞推擠
+    expect(g.pos.distanceTo(from)).toBeLessThanOrEqual(12.5) // 額度 12 公尺 + 碰撞推擠
     // 額度用完後立刻再瞬移：幾乎不能動
     const mid = g.pos.clone()
     apply(mid.x + 50, mid.z)
     expect(g.pos.distanceTo(mid)).toBeLessThan(1)
+    game.dispose()
+  })
+
+  it('一直瞬移：長期最多只能以 1.25 倍的最高速度移動', () => {
+    const { game, g, apply } = hostWithGuestGoblin()
+    apply(g.pos.x, g.pos.z)
+    apply(g.pos.x + 50, g.pos.z) // 先把額度用完
+    const from = g.pos.clone()
+    for (let i = 0; i < 10; i++) {
+      run(game, 0.2)
+      apply(g.pos.x + 50, g.pos.z)
+    }
+    // 2 秒 × 哥布林衝刺速度 6 × 1.85 × 1.25 ≈ 27.8 公尺（另加碰撞推擠）
+    expect(g.pos.distanceTo(from)).toBeLessThan(31)
+    game.dispose()
+  })
+
+  it('位置持續對不上超過 1.5 秒：以房主為準，要加入者拉回房主這邊的位置（corr++）', () => {
+    const { game, g, apply } = hostWithGuestGoblin()
+    apply(g.pos.x, g.pos.z)
+    const corr = g.corr
+    // 加入者一直回報 60 公尺外（額度追不上）
+    const far = { x: g.pos.x + 60, z: g.pos.z }
+    for (let i = 0; i < 6; i++) {
+      run(game, 0.2)
+      apply(far.x, far.z)
+    }
+    expect(g.corr).toBe(corr)
+    for (let i = 0; i < 6; i++) {
+      run(game, 0.2)
+      apply(far.x, far.z)
+    }
+    expect(g.corr).toBe(corr + 1)
     game.dispose()
   })
 
