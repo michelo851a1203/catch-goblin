@@ -21,7 +21,7 @@ export class CharacterShowcase {
   private elf: ElfCharacter | null = null
   private env: THREE.WebGLRenderTarget
   private ground: THREE.Mesh<THREE.CircleGeometry, THREE.ShadowMaterial>
-  private clock = new THREE.Clock()
+  private clock = new THREE.Timer()
   private raf = 0
   private observer: ResizeObserver
   private disposed = false
@@ -36,7 +36,7 @@ export class CharacterShowcase {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 3))
     this.renderer.setClearColor(0x000000, 0)
     this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.domElement.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;cursor:grab'
     host.appendChild(this.renderer.domElement)
     this.effect = new OutlineEffect(this.renderer, { defaultThickness: 0.0035, defaultColor: [0.1, 0.07, 0.05] })
@@ -173,7 +173,7 @@ export class CharacterShowcase {
   private loop = () => {
     if (this.disposed) return
     this.raf = requestAnimationFrame(this.loop)
-    const dt = Math.min(this.clock.getDelta(), 0.05)
+    const dt = Math.min(this.clock.update().getDelta(), 0.05)
     this.model.animate(dt, 0, 'normal')
     if (this.elf && this.sharpened >= 0 && this.elf.hiResLoaded.size !== this.sharpened) this.sharpen()
     this.controls.update()

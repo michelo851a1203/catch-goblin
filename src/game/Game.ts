@@ -238,7 +238,7 @@ export class Game {
   private onEnd: (winner: Role, stats: { captured: number; time: number }) => void
   private hemi: THREE.HemisphereLight
   private sun: THREE.DirectionalLight
-  private clock = new THREE.Clock()
+  private clock = new THREE.Timer()
   private raf = 0
   private countdown = CONFIG.startCountdown
   private lastCount = -1
@@ -325,7 +325,7 @@ export class Game {
     // 手機 / 平板降低解析度與陰影品質
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, lowPower ? 1.5 : 2))
     this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
     container.appendChild(this.renderer.domElement)
     this.effect = new OutlineEffect(this.renderer, { defaultThickness: 0.0035, defaultColor: [0.1, 0.07, 0.05] })
 
@@ -447,19 +447,19 @@ export class Game {
   }
 
   private run() {
-    this.clock.start()
+    this.clock.reset()
     // 多人連線時不能因為暫停（分頁隱藏、直拿手機）而停止模擬，否則房主會卡住整個房間；只停止本機輸入
     const loop = () => {
       if (this.disposed) return
       this.raf = requestAnimationFrame(loop)
-      const dt = Math.min(this.clock.getDelta(), this.net ? 1 : 0.05)
+      const dt = Math.min(this.clock.update().getDelta(), this.net ? 1 : 0.05)
       if (!this.pauses.size || this.net) this.tick(dt)
     }
     loop()
     // 背景分頁不會觸發 requestAnimationFrame，改用計時器繼續模擬（瀏覽器約每秒觸發一次，tick 內會切成小步）
     if (this.net)
       this.bgTimer = window.setInterval(() => {
-        if (document.hidden && !this.disposed) this.tick(Math.min(this.clock.getDelta(), 1), false)
+        if (document.hidden && !this.disposed) this.tick(Math.min(this.clock.update().getDelta(), 1), false)
       }, 100)
   }
 
@@ -513,7 +513,7 @@ export class Game {
 
   resume(reason: string) {
     if (!this.pauses.delete(reason) || this.pauses.size) return
-    this.clock.getDelta() // 丟棄暫停期間累積的時間
+    this.clock.update().getDelta() // 丟棄暫停期間累積的時間
     this.syncGameplay()
   }
 

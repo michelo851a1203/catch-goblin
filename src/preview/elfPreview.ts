@@ -14,7 +14,7 @@ const host = document.getElementById('view')!
 const renderer = new THREE.WebGLRenderer({ antialias: true })
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
 renderer.shadowMap.enabled = true
-renderer.shadowMap.type = THREE.PCFSoftShadowMap
+renderer.shadowMap.type = THREE.PCFShadowMap
 host.appendChild(renderer.domElement)
 const outline = new OutlineEffect(renderer, { defaultThickness: 0.0035, defaultColor: [0.1, 0.07, 0.05] })
 
@@ -160,12 +160,12 @@ function resize() {
 addEventListener('resize', resize)
 resize()
 
-const clock = new THREE.Clock()
+const clock = new THREE.Timer()
 let t = 0
 let statusT = 0
 function frame() {
   requestAnimationFrame(frame)
-  const dt = Math.min(clock.getDelta(), 0.05)
+  const dt = Math.min(clock.update().getDelta(), 0.05)
   t += dt
   let m = move
   if (walkAround) {
